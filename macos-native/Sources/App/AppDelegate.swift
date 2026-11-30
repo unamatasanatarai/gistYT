@@ -33,12 +33,31 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    private var isCommandQQuit = false
     private var lastQuitAttempt: Date? = nil
     private var quitResetWorkItem: DispatchWorkItem? = nil
 
-    /// Implements double ⌘Q to quit: first press displays a gentle prompt,
-    /// a second press within 2 seconds cleanly exits the application.
+    @objc private func handleQuitMenuItem(_ sender: Any?) {
+        isCommandQQuit = Self.isCommandQEvent(NSApp.currentEvent)
+        NSApp.terminate(sender)
+    }
+
     public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let fromCommandQ = isCommandQQuit
+        isCommandQQuit = false
+        return evaluateTermination(isCommandQ: fromCommandQ)
+    }
+
+    /// Implements double ⌘Q to quit: first ⌘Q press displays a gentle prompt,
+    /// a second press within 2 seconds cleanly exits the application.
+    /// Menu -> Quit, Dock -> Quit, and system termination requests quit immediately.
+    public func evaluateTermination(isCommandQ: Bool) -> NSApplication.TerminateReply {
+        guard isCommandQ else {
+            lastQuitAttempt = nil
+            quitResetWorkItem?.cancel()
+            return .terminateNow
+        }
+
         let now = Date()
         if let last = lastQuitAttempt, now.timeIntervalSince(last) < 2.0 {
             lastQuitAttempt = nil
@@ -56,6 +75,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         NotificationCenter.default.post(name: .confirmQuitRequested, object: nil)
         return .terminateCancel
+    }
+
+    /// Returns true only when the event is a keyboard ⌘Q press.
+    public static func isCommandQEvent(_ event: NSEvent?) -> Bool {
+        guard let event = event, event.type == .keyDown else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        return modifiers == .command && event.charactersIgnoringModifiers?.lowercased() == "q"
     }
 
     private func setupMainWindow() {
@@ -98,7 +124,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(hideOthers)
         appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "Quit \(AppConfig.appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quitItem = NSMenuItem(
+            title: "Quit \(AppConfig.appName)",
+            action: #selector(handleQuitMenuItem(_:)),
+            keyEquivalent: "q"
+        )
+        quitItem.target = self
+        appMenu.addItem(quitItem)
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 

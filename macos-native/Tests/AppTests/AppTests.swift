@@ -276,12 +276,72 @@ public enum AppTests {
             }
             defer { NotificationCenter.default.removeObserver(observer) }
 
-            let firstAttempt = delegate.applicationShouldTerminate(NSApp)
-            assert(firstAttempt == .terminateCancel, "First quit attempt should cancel and prompt")
-            assert(noticePosted, "First quit attempt should post confirmQuitRequested notification")
+            let firstAttempt = delegate.evaluateTermination(isCommandQ: true)
+            assert(firstAttempt == .terminateCancel, "First Cmd+Q attempt should cancel and prompt")
+            assert(noticePosted, "First Cmd+Q attempt should post confirmQuitRequested notification")
 
-            let secondAttempt = delegate.applicationShouldTerminate(NSApp)
-            assert(secondAttempt == .terminateNow, "Second quit attempt within 2s should terminate")
+            let secondAttempt = delegate.evaluateTermination(isCommandQ: true)
+            assert(secondAttempt == .terminateNow, "Second Cmd+Q attempt within 2s should terminate")
+        }
+
+        testRunner("AppDelegate quits immediately for Menu -> Quit and Dock -> Quit") {
+            let delegate = AppDelegate()
+            var noticePosted = false
+            let observer = NotificationCenter.default.addObserver(forName: .confirmQuitRequested, object: nil, queue: nil) { _ in
+                noticePosted = true
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+
+            // Direct applicationShouldTerminate (e.g. Dock -> Quit Apple Event) terminates immediately
+            let dockQuit = delegate.applicationShouldTerminate(NSApp)
+            assert(dockQuit == .terminateNow, "Dock quit should terminate immediately without double-tap")
+            assert(!noticePosted, "Dock quit should not post confirmQuitRequested")
+
+            // Even after a first Cmd+Q tap, Menu -> Quit / Dock -> Quit terminates immediately
+            _ = delegate.evaluateTermination(isCommandQ: true)
+            let menuQuitAfterCmdQ = delegate.evaluateTermination(isCommandQ: false)
+            assert(menuQuitAfterCmdQ == .terminateNow, "Menu/Dock quit should terminate immediately even after Cmd+Q")
+
+            // Event classification distinguishes Cmd+Q from menu click and other events
+            let cmdQEvent = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: .command,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: "q",
+                charactersIgnoringModifiers: "q",
+                isARepeat: false,
+                keyCode: 12
+            )
+            let mouseClickEvent = NSEvent.mouseEvent(
+                with: .leftMouseUp,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 0
+            )
+            let returnKeyEvent = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false,
+                keyCode: 36
+            )
+            assert(AppDelegate.isCommandQEvent(cmdQEvent), "Cmd+Q keyDown should be classified as Cmd+Q")
+            assert(!AppDelegate.isCommandQEvent(mouseClickEvent), "Mouse click should not be classified as Cmd+Q")
+            assert(!AppDelegate.isCommandQEvent(returnKeyEvent), "Return key in menu should not be classified as Cmd+Q")
+            assert(!AppDelegate.isCommandQEvent(nil), "nil event should not be classified as Cmd+Q")
         }
 
         testRunner("AppDelegate keeps window alive across close and reopens on Dock click") {
