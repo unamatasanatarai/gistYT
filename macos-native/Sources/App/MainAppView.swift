@@ -281,7 +281,19 @@ public struct MainAppView: View {
             Text(text)
                 .font(.system(size: 12))
                 .foregroundColor(.red)
+                .textSelection(.enabled)
             Spacer()
+            Button(action: {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                showNotice("Error copied!")
+            }) {
+                Label("Copy", systemImage: "doc.on.doc")
+                    .font(.system(size: 11))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Copy error message")
             Button(action: { errorMessage = nil }) {
                 Image(systemName: "xmark")
                     .font(.system(size: 10))

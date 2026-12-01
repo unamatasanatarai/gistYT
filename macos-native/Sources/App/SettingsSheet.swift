@@ -154,9 +154,22 @@ public struct SettingsSheet: View {
             }
 
             if let msg = modelStatusMessage {
-                Text(msg)
-                    .font(.caption)
-                    .foregroundColor(modelStatusIsError ? .red : .secondary)
+                HStack(spacing: 8) {
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundColor(modelStatusIsError ? .red : .secondary)
+                        .textSelection(.enabled)
+                    if modelStatusIsError {
+                        Spacer()
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(msg, forType: .string)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                        .help("Copy error message")
+                    }
+                }
             }
 
             Text("Only checked models are tried, from top to bottom. Use Fetch Available to filter to models your API key supports.")
