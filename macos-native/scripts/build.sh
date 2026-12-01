@@ -8,6 +8,15 @@ cd "$project_dir"
 
 source "${script_dir}/config.sh"
 
+build_mode="${BUILD_MODE:-debug}"
+if [[ "${1:-}" == "--release" ]]; then
+    build_mode="release"
+elif [[ "${1:-}" == "--debug" ]]; then
+    build_mode="debug"
+fi
+
+ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/${APP_NAME,,}"
 mkdir -p "$cache_dir"
 
@@ -89,13 +98,39 @@ while IFS= read -r file; do
     sources+=("$file")
 done < <(find Sources/App -type f -name "*.swift" | sort)
 
-printf '%s\n' "Compiling ${app_name} v${VERSION} (Build ${BUILD_NUMBER}) (${#sources[@]} source files)..."
-swiftc -sdk "$sdk_path" \
-    -O \
-    -whole-module-optimization \
-    -Xlinker -dead_strip \
-    "${sources[@]}" \
-    -o "${macos_dir}/${app_name}"
+printf '%s\n' "Compiling ${app_name} v${VERSION} (Build ${BUILD_NUMBER}) [${build_mode}] (${#sources[@]} source files)..."
+if [[ "$build_mode" == "release" ]]; then
+    swiftc -sdk "$sdk_path" \
+        -O \
+        -whole-module-optimization \
+        -num-threads "$ncpu" \
+        -Xlinker -dead_strip \
+        "${sources[@]}" \
+        -o "${macos_dir}/${app_name}"
+else
+    obj_dir=".build/obj"
+    map_file=".build/output-file-map.json"
+    mkdir -p "$obj_dir"
+    {
+        printf '{\n  "": {"swift-dependencies": "%s/master.swiftdeps"}' "$obj_dir"
+        for src in "${sources[@]}"; do
+            base="${src##*/}"
+            base="${base%.swift}"
+            printf ',\n  "%s": {"object": "%s/%s.o", "swiftdeps": "%s/%s.swiftdeps"}' \
+                "$src" "$obj_dir" "$base" "$obj_dir" "$base"
+        done
+        printf '\n}\n'
+    } >"$map_file"
+
+    swiftc -sdk "$sdk_path" \
+        -Onone \
+        -j "$ncpu" \
+        -incremental \
+        -module-name "$app_name" \
+        -output-file-map "$map_file" \
+        "${sources[@]}" \
+        -o "${macos_dir}/${app_name}"
+fi
 
 printf '%s\n' "Generating ${app_name} Info.plist..."
 cat <<EOF >"${contents_dir}/Info.plist"
@@ -174,10 +209,12 @@ else
     fi
 fi
 
-printf '%s\n' "Refreshing macOS LaunchServices cache..."
-touch "$app_dir"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R "$app_dir" >/dev/null 2>&1 || true
-qlmanage -r cache >/dev/null 2>&1 || true
+if [[ "$build_mode" == "release" ]]; then
+    printf '%s\n' "Refreshing macOS LaunchServices cache..."
+    touch "$app_dir"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f -R "$app_dir" >/dev/null 2>&1 || true
+    qlmanage -r cache >/dev/null 2>&1 || true
+fi
 
 printf '%s\n' "✅ Build complete:"
 printf '%s\n' "   - ${app_dir}"

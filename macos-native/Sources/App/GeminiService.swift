@@ -49,6 +49,61 @@ public actor GeminiService {
         self.session = session
     }
 
+    /// Queries the Gemini API for models available to `apiKey` that support `generateContent`.
+    public func fetchAvailableModels(apiKey: String) async throws -> [String] {
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanKey.isEmpty {
+            throw GeminiError.missingAPIKey
+        }
+
+        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100") else {
+            throw GeminiError.badRequest("Invalid Gemini models URL")
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(cleanKey, forHTTPHeaderField: "x-goog-api-key")
+        request.timeoutInterval = 20
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw NSError(domain: "GeminiService", code: -1, userInfo: [NSLocalizedDescriptionKey: "Non-HTTP response"])
+        }
+
+        if http.statusCode == 401 || http.statusCode == 403 {
+            let errorBody = String(data: data, encoding: .utf8) ?? "Unauthorized"
+            throw GeminiError.fatalAuthError(errorBody)
+        }
+
+        if http.statusCode == 400 {
+            let errorBody = String(data: data, encoding: .utf8) ?? "Bad Request"
+            throw GeminiError.badRequest(errorBody)
+        }
+
+        guard (200...299).contains(http.statusCode) else {
+            let errorBody = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
+            throw NSError(domain: "GeminiService", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "HTTP \(http.statusCode): \(errorBody)"])
+        }
+
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let models = json["models"] as? [[String: Any]] else {
+            throw NSError(domain: "GeminiService", code: -2, userInfo: [NSLocalizedDescriptionKey: "Invalid Gemini models response structure"])
+        }
+
+        var result: [String] = []
+        for entry in models {
+            guard let rawName = entry["name"] as? String else { continue }
+            let id = rawName.hasPrefix("models/") ? String(rawName.dropFirst("models/".count)) : rawName
+            guard id.lowercased().hasPrefix("gemini") else { continue }
+            let methods = entry["supportedGenerationMethods"] as? [String] ?? []
+            guard methods.contains("generateContent") else { continue }
+            if !result.contains(id) {
+                result.append(id)
+            }
+        }
+        return result
+    }
+
     public func summarize(
         transcriptText: String,
         apiKey: String,

@@ -44,8 +44,10 @@ if [[ ${#tests[@]} -eq 0 ]]; then
     exit 1
 fi
 
+ncpu="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 printf '%s\n' "Compiling unit test suite..."
 swiftc -sdk "$sdk_path" \
+    -j "$ncpu" \
     "${sources[@]}" \
     "${tests[@]}" \
     -o "$test_bin"

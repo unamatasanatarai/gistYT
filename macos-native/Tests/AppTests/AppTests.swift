@@ -435,6 +435,127 @@ public enum AppTests {
             assert(error is CancellationError, "Expected CancellationError, got \(String(describing: error))")
             assert(FailingURLProtocol.requestCount <= 1, "Rotation continued after cancel: \(FailingURLProtocol.requestCount) requests")
         }
+
+        testRunner("AppDelegate configures Cmd+W menu item to close the window") {
+            let delegate = AppDelegate()
+            delegate.setupMainMenu()
+            let allItems = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+            let closeItem = allItems.first { $0.keyEquivalent == "w" }
+            assert(closeItem != nil, "Main menu should include a Cmd+W item")
+            assert(closeItem?.action == #selector(NSWindow.performClose(_:)), "Cmd+W should invoke performClose:")
+
+            _ = delegate.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+            guard let win = delegate.window else {
+                preconditionFailure("Expected AppDelegate to hold main window")
+            }
+            assert(win.isVisible, "Window should be visible before performClose")
+            win.performClose(nil)
+            assert(!win.isVisible, "Window should be closed after performClose")
+        }
+
+        testRunner("AppDelegate configures Cmd+, Preferences menu item to open settings") {
+            let delegate = AppDelegate()
+            delegate.setupMainMenu()
+            let allItems = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+            let prefsItem = allItems.first { $0.keyEquivalent == "," }
+            assert(prefsItem != nil, "Main menu should include a Cmd+, Preferences item")
+            assert(prefsItem?.action == #selector(AppDelegate.handlePreferencesMenuItem(_:)), "Cmd+, should invoke handlePreferencesMenuItem:")
+            assert(prefsItem?.target === delegate, "Cmd+, target should be AppDelegate")
+
+            var received = false
+            let observer = NotificationCenter.default.addObserver(
+                forName: .openSettingsRequested,
+                object: nil,
+                queue: nil
+            ) { _ in
+                received = true
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+
+            delegate.handlePreferencesMenuItem(nil)
+            assert(received, "handlePreferencesMenuItem should post .openSettingsRequested")
+            delegate.window?.orderOut(nil)
+        }
+
+        testRunner("SettingsStore manages model selection, ordering, custom models, and fetched models") {
+            let suiteName = "gistYT_test_\(UUID().uuidString)"
+            let defaults = UserDefaults(suiteName: suiteName)!
+            defer { defaults.removePersistentDomain(forName: suiteName) }
+
+            let store = SettingsStore(defaults: defaults)
+            assert(store.effectiveModels == GeminiService.defaultModels, "Should default to GeminiService.defaultModels")
+
+            // Toggle off all but one; last one must stay enabled
+            for model in GeminiService.defaultModels.dropLast() {
+                store.toggleModel(model)
+            }
+            assert(store.effectiveModels == [GeminiService.defaultModels.last!], "Only last model should remain")
+            store.toggleModel(GeminiService.defaultModels.last!)
+            assert(store.effectiveModels.count == 1, "Must not allow disabling the last remaining model")
+
+            // Reorder via drag-and-drop moveModels
+            store.resetModelsToDefault()
+            let second = GeminiService.defaultModels[1]
+            store.moveModels(from: IndexSet(integer: 1), to: 0)
+            assert(store.effectiveModels.first == second, "Moving model up should update priority order")
+
+            // Custom model
+            store.addCustomModel("models/gemini-2.5-pro")
+            assert(store.knownModels.contains("gemini-2.5-pro"), "Custom model should strip models/ prefix")
+            assert(store.effectiveModels.contains("gemini-2.5-pro"), "Custom model should be selected")
+
+            // Apply fetched models drops unavailable ones and keeps available ones sorted newest-first
+            let keep = GeminiService.defaultModels[2]
+            store.applyFetchedModels(["gemini-2.5-flash", keep, "gemini-4-hydrogen"])
+            assert(store.knownModels == ["gemini-4-hydrogen", keep, "gemini-2.5-flash"], "Known models should be sorted newest to oldest, got \(store.knownModels)")
+            assert(store.effectiveModels == [keep], "Unavailable models should be removed from selection")
+
+            // If intersection is empty, auto-selects available flash models
+            store.applyFetchedModels(["gemini-2.5-pro", "gemini-2.5-flash"])
+            assert(store.effectiveModels == ["gemini-2.5-flash"], "Should fall back to available flash model")
+        }
+
+        testRunner("SettingsStore.sortModelsNewestFirst orders models newest to oldest") {
+            let input = [
+                "gemini-omni-1.1-flash",
+                "gemini-2.5-computer-use-preview-10-2025",
+                "gemini-3.7-flash",
+                "gemini-4-hydrogen",
+                "gemini-3.8-flash-tts",
+                "gemini-3.8-flash",
+                "gemini-omni-1.2-flash"
+            ]
+            let sorted = SettingsStore.sortModelsNewestFirst(input)
+            assert(sorted == [
+                "gemini-4-hydrogen",
+                "gemini-3.8-flash",
+                "gemini-3.8-flash-tts",
+                "gemini-3.7-flash",
+                "gemini-2.5-computer-use-preview-10-2025",
+                "gemini-omni-1.2-flash",
+                "gemini-omni-1.1-flash"
+            ], "Unexpected sort order: \(sorted)")
+        }
+
+        testRunner("GeminiService.fetchAvailableModels filters to generateContent Gemini models") {
+            let payload: [String: Any] = [
+                "models": [
+                    ["name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent", "countTokens"]],
+                    ["name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]],
+                    ["name": "models/gemini-1.0-vision", "supportedGenerationMethods": ["countTokens"]],
+                    ["name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]]
+                ]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            StubJSONURLProtocol.responseData = data
+            StubJSONURLProtocol.statusCode = 200
+
+            let svc = GeminiService(session: StubJSONURLProtocol.session())
+            let models = runAsync {
+                (try? await svc.fetchAvailableModels(apiKey: "test-key")) ?? []
+            }
+            assert(models == ["gemini-2.5-flash", "gemini-2.5-pro"], "Unexpected models: \(models)")
+        }
     }
 }
 
@@ -517,4 +638,32 @@ final class FailingURLProtocol: URLProtocol {
     override func stopLoading() {
         cancelled = true
     }
+}
+
+final class StubJSONURLProtocol: URLProtocol {
+    static var responseData: Data = Data()
+    static var statusCode: Int = 200
+
+    static func session() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubJSONURLProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let response = HTTPURLResponse(
+            url: request.url!,
+            statusCode: Self.statusCode,
+            httpVersion: nil,
+            headerFields: ["Content-Type": "application/json"]
+        )!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Self.responseData)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

@@ -37,6 +37,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastQuitAttempt: Date? = nil
     private var quitResetWorkItem: DispatchWorkItem? = nil
 
+    @objc public func handlePreferencesMenuItem(_ sender: Any?) {
+        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: window?.isVisible ?? false)
+        NotificationCenter.default.post(name: .openSettingsRequested, object: nil)
+    }
+
     @objc private func handleQuitMenuItem(_ sender: Any?) {
         isCommandQQuit = Self.isCommandQEvent(NSApp.currentEvent)
         NSApp.terminate(sender)
@@ -108,7 +113,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         self.window = win
     }
 
-    private func setupMainMenu() {
+    public func setupMainMenu() {
         let mainMenu = NSMenu()
 
         // 1. App Menu
@@ -116,7 +121,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About \(AppConfig.appName)", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "Preferences…", action: nil, keyEquivalent: ",")
+        let prefsItem = NSMenuItem(
+            title: "Preferences…",
+            action: #selector(handlePreferencesMenuItem(_:)),
+            keyEquivalent: ","
+        )
+        prefsItem.target = self
+        appMenu.addItem(prefsItem)
         appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Hide \(AppConfig.appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -134,7 +145,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenuItem.submenu = appMenu
         mainMenu.addItem(appMenuItem)
 
-        // 2. Edit Menu (Crucial for Cut/Copy/Paste/Select All in TextFields)
+        // 2. File Menu
+        let fileMenuItem = NSMenuItem()
+        let fileMenu = NSMenu(title: "File")
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileMenuItem.submenu = fileMenu
+        mainMenu.addItem(fileMenuItem)
+
+        // 3. Edit Menu (Crucial for Cut/Copy/Paste/Select All in TextFields)
         let editMenuItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -161,4 +179,5 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
 extension Notification.Name {
     public static let confirmQuitRequested = Notification.Name("gistYT.confirmQuitRequested")
+    public static let openSettingsRequested = Notification.Name("gistYT.openSettingsRequested")
 }

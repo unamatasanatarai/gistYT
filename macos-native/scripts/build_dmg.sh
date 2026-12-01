@@ -17,8 +17,8 @@ dmg_name="${APP_NAME}-${VERSION}.dmg"
 dmg_path="${build_dir}/${dmg_name}"
 tmp_dmg="${build_dir}/tmp_rw.dmg"
 
-# Always rebuild so the packaged app matches the current VERSION file.
-"${script_dir}/build.sh"
+# Always rebuild in release mode so the packaged app matches the current VERSION file.
+"${script_dir}/build.sh" --release
 
 app_plist="${app_bundle}/Contents/Info.plist"
 icon_name="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$app_plist" 2>/dev/null || true)"

@@ -152,6 +152,9 @@ public struct MainAppView: View {
         .onReceive(NotificationCenter.default.publisher(for: .confirmQuitRequested)) { _ in
             showNotice("Press ⌘Q again to quit")
         }
+        .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in
+            showSettings = true
+        }
     }
 
     // MARK: - Top Unified Input Bar
@@ -719,6 +722,7 @@ public struct MainAppView: View {
         let preferredLangs = settings.parsedLanguages
         let browserCookies = settings.browserCookies
         let saveDirectory = settings.effectiveSaveDirectory
+        let selectedModels = settings.effectiveModels
 
         let task = Task {
             do {
@@ -744,6 +748,7 @@ public struct MainAppView: View {
                 let (summary, model) = try await GeminiService.shared.summarize(
                     transcriptText: fullTranscriptText,
                     apiKey: apiKey,
+                    models: selectedModels,
                     onStatusChange: { msg in
                         Task { @MainActor in
                             self.setJobStatus(placeholderSlug, msg)
