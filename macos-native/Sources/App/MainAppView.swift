@@ -192,10 +192,16 @@ public struct MainAppView: View {
                         startSummarizing()
                         focusURLField()
                     }
+                    .onChange(of: inputURL) { newValue in
+                        autoStartIfPastedYouTubeURL(newValue)
+                    }
 
                 // Quick Paste Badge (if empty & clipboard has a link)
                 if inputURL.isEmpty, let clipURL = clipboardYouTubeURL {
-                    Button(action: { inputURL = clipURL }) {
+                    Button(action: {
+                        inputURL = clipURL
+                        startSummarizing()
+                    }) {
                         HStack(spacing: 4) {
                             Image(systemName: "doc.on.clipboard")
                                 .font(.system(size: 10))
@@ -902,7 +908,21 @@ public struct MainAppView: View {
 
     private func pasteFromClipboard() {
         guard let string = NSPasteboard.general.string(forType: .string) else { return }
-        inputURL = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        inputURL = trimmed
+        if VideoIDParser.parseVideoID(from: trimmed) != nil {
+            startSummarizing()
+        }
+    }
+
+    /// Automatically starts summarizing when a valid YouTube URL or video ID is pasted
+    /// from the clipboard into the input field.
+    private func autoStartIfPastedYouTubeURL(_ value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, VideoIDParser.parseVideoID(from: trimmed) != nil else { return }
+        guard let clip = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              clip == trimmed else { return }
+        startSummarizing()
     }
 
     /// Puts the text cursor in the URL field. Deferred one runloop tick (and backed up by 0.1s)
